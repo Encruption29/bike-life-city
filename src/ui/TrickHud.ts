@@ -17,7 +17,7 @@ export class TrickHud {
     this.scoreCard.id = 'trick-score-card';
     this.scoreCard.innerHTML = `
       <div class="trick-score-header">
-        <span>ATRAKSI • M5</span>
+        <span>ATRAKSI</span>
         <span class="trick-key-badge">[K] Ke Skate Park</span>
       </div>
       <div class="trick-score-row">

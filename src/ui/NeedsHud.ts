@@ -22,7 +22,7 @@ export class NeedsHud {
     this.container.id = 'needs-hud';
     this.container.innerHTML = `
       <div class="needs-header">
-        <span class="needs-title">KEBUTUHAN • M4</span>
+        <span class="needs-title">KEBUTUHAN</span>
         <span id="needs-location" class="needs-badge">Luar Ruangan</span>
       </div>
       <div class="need-row">

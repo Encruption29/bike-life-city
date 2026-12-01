@@ -47,7 +47,7 @@ export class DialogUi {
 
     this.npcCountPill = document.createElement('div');
     this.npcCountPill.id = 'npc-status-pill';
-    this.npcCountPill.textContent = 'NPC Aktif: 0 • M6';
+    this.npcCountPill.textContent = 'NPC Aktif: 0';
     document.body.appendChild(this.npcCountPill);
 
     this.npcNameEl = this.container.querySelector('#npc-dialog-name')!;
@@ -64,7 +64,7 @@ export class DialogUi {
   }
 
   public update(vm: DialogViewModel | null, activeNpcCount: number): void {
-    this.npcCountPill.textContent = `NPC Aktif: ${activeNpcCount} • M6`;
+    this.npcCountPill.textContent = `NPC Aktif: ${activeNpcCount}`;
 
     if (!vm) {
       this.container.classList.remove('visible');

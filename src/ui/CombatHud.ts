@@ -19,7 +19,7 @@ export class CombatHud {
     this.panel.id = 'combat-hud-panel';
     this.panel.innerHTML = `
       <div class="combat-hud-header">
-        <span class="combat-hud-title">PERTARUNGAN • M7</span>
+        <span class="combat-hud-title">PERTARUNGAN</span>
         <span class="combat-hud-key">[F / Klik Kiri] Pukul</span>
       </div>
       <div class="combat-bar-label">
