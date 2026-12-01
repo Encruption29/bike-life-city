@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Bike Life City — Milestone M3</title>
+  </head>
+  <body>
+    <canvas id="game-canvas"></canvas>
+
+    <div id="hud">
+      <div class="hud-top-left">
+        <div class="badge">BIKE LIFE CITY • M3</div>
+        <div id="hud-time">08:00 • Hari ke-1 (Pagi)</div>
+        <div id="hud-zone">Zona: Perumahan (Rumah Pemain)</div>
+        <div id="hud-fps">FPS: --</div>
+        <div id="hud-state">Status: Diam</div>
+        <div id="hud-speed" class="hidden">Kecepatan: 0 km/h</div>
+        <div id="hud-pos">Posisi: 0.0, 0.0, 0.0</div>
+      </div>
+
+      <div id="interaction-prompt" class="hidden">
+        Tekan <strong>E</strong> untuk naik sepeda
+      </div>
+
+      <div id="hop-charge-wrap" class="hidden">
+        <div class="hop-label">Tenaga Bunny Hop</div>
+        <div class="hop-bar-bg">
+          <div id="hop-bar-fill"></div>
+        </div>
+      </div>
+
+      <div class="hud-bottom-left" id="hud-controls">
+        <div><strong>WASD</strong> : Jalan &nbsp;|&nbsp; <strong>Shift</strong> : Lari &nbsp;|&nbsp; <strong>Spasi</strong> : Lompat</div>
+        <div><strong>E</strong> : Naik Sepeda &nbsp;|&nbsp; <strong>B</strong> : Panggil Sepeda &nbsp;|&nbsp; <strong>T</strong> : Percepat Waktu</div>
+        <div><strong>Mouse</strong> : Kamera &nbsp;|&nbsp; <strong>R</strong> : Ke Depan Rumah &nbsp;|&nbsp; <strong>1/2/3</strong> : Grafis</div>
+      </div>
+    </div>
+
+    <div id="lock-overlay">
+      <div class="overlay-card">
+        <h2>Bike Life City (Milestone M3)</h2>
+        <p>Sepeda sudah terparkir di depan rumahmu. Dekati lalu tekan <strong>E</strong> untuk naik.</p>
+        <p class="hint">Klik layar untuk mulai • Tekan <strong>ESC</strong> kapan saja untuk memunculkan kursor.</p>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
