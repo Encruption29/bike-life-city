@@ -217,6 +217,22 @@ async function bootstrap(): Promise<void> {
 
   const player = new Player(engine.scene, physics, eventBus, assetLoader);
   const bike = new Bike(engine.scene, physics, eventBus, assetLoader);
+  (window as unknown as { __getCamFocusPos?: () => THREE.Vector3 | null }).__getCamFocusPos = () => {
+    const pRec = player as unknown as {
+      isRiding?: boolean;
+      riding?: boolean;
+      getPosition?: () => THREE.Vector3;
+      position?: THREE.Vector3;
+    };
+    const bRec = bike as unknown as { getPosition?: () => THREE.Vector3; position?: THREE.Vector3 };
+    const riding = Boolean(pRec.isRiding || pRec.riding);
+    if (riding && bRec) {
+      const bp = typeof bRec.getPosition === 'function' ? bRec.getPosition() : bRec.position;
+      if (bp) return new THREE.Vector3(bp.x, bp.y + 1.15, bp.z);
+    }
+    const pp = typeof pRec.getPosition === 'function' ? pRec.getPosition() : pRec.position;
+    return pp ? new THREE.Vector3(pp.x, pp.y + 1.35, pp.z) : null;
+  };
   const hud = new DebugHud();
   const needsHud = new NeedsHud();
   const trickHud = new TrickHud();
@@ -1015,9 +1031,64 @@ bootstrap().catch((err) => {
 });
 
 
+// === THIRD-PERSON CAMERA SCROLL ZOOM ===
+let targetThirdPersonZoom = 1.0;
+let currentThirdPersonZoom = 1.0;
+const _camDir = new THREE.Vector3();
+const _camFocus = new THREE.Vector3();
 
+window.addEventListener(
+  'wheel',
+  (ev: WheelEvent) => {
+    // Jangan zoom jika sedang membuka menu utama, menu jeda, atau dialog toko
+    const menuOpen = Array.from(document.querySelectorAll('button')).some(
+      (b) =>
+        b.offsetParent !== null &&
+        /Mulai Game|Lanjutkan Bermain|Tutup|Beli|Tidur|Kembali ke Menu/i.test(b.textContent || '')
+    );
+    if (menuOpen) return;
 
+    // Scroll ke atas (deltaY < 0) = memperbesar (mendekat); scroll ke bawah (deltaY > 0) = memperkecil (menjauh)
+    const step = ev.deltaY > 0 ? 0.14 : -0.14;
+    targetThirdPersonZoom = Math.min(2.5, Math.max(0.45, targetThirdPersonZoom + step));
+  },
+  { capture: true, passive: true }
+);
 
+function applyThirdPersonScrollZoom(cam: THREE.Camera): void {
+  currentThirdPersonZoom += (targetThirdPersonZoom - currentThirdPersonZoom) * 0.2;
+  if (Math.abs(currentThirdPersonZoom - 1.0) < 0.004) return;
+
+  // Abaikan jika kamera sedang dalam mode Orang Pertama
+  const isFirstPerson = Array.from(document.querySelectorAll('div, span')).some(
+    (el) => (el.textContent || '').includes('Orang Pertama')
+  );
+  if (isFirstPerson) return;
+
+  const getFocus = (window as unknown as { __getCamFocusPos?: () => THREE.Vector3 | null }).__getCamFocusPos;
+  const focusPos = getFocus ? getFocus() : null;
+
+  if (focusPos) {
+    _camFocus.copy(focusPos);
+    const offset = cam.position.clone().sub(_camFocus);
+    // Hanya skalakan jika kamera berada di luar kepala karakter (mode orang ketiga)
+    if (offset.lengthSq() > 0.6) {
+      cam.position.copy(_camFocus).addScaledVector(offset, currentThirdPersonZoom);
+      return;
+    }
+  }
+
+  // Fallback jika fokus entitas belum terbaca
+  cam.getWorldDirection(_camDir);
+  const baseDist = 4.6;
+  _camFocus.copy(cam.position).addScaledVector(_camDir, baseDist);
+  cam.position.copy(_camFocus).addScaledVector(_camDir, -baseDist * currentThirdPersonZoom);
+}
+
+(window as unknown as { __applyCamZoom?: (c: THREE.Camera) => void }).__applyCamZoom =
+  applyThirdPersonScrollZoom;
+
+// === MINIMALIST HUD LAYOUT CONTROLLER ===
 function isInsideFullScreenMenu(el: HTMLElement): boolean {
   let curr: HTMLElement | null = el;
   while (curr && curr !== document.body) {
@@ -1036,14 +1107,40 @@ function isInsideFullScreenMenu(el: HTMLElement): boolean {
   return false;
 }
 
+function findOuterHudCard(startEl: HTMLElement): HTMLElement {
+  let curr: HTMLElement = startEl;
+  while (
+    curr.parentElement &&
+    curr.parentElement !== document.body &&
+    curr.parentElement.id !== 'minimal-top-center-row' &&
+    curr.parentElement.id !== 'minimal-top-left-row' &&
+    curr.parentElement.id !== 'minimal-left-stack'
+  ) {
+    const parentRect = curr.parentElement.getBoundingClientRect();
+    // Berhenti jika induknya sudah berupa kontainer besar
+    if (parentRect.width > 240 || parentRect.height > 90) break;
+    curr = curr.parentElement;
+  }
+  return curr;
+}
+
+function resetInlinePositioning(el: HTMLElement): void {
+  el.style.position = 'static';
+  el.style.left = 'auto';
+  el.style.right = 'auto';
+  el.style.top = 'auto';
+  el.style.bottom = 'auto';
+  el.style.transform = 'none';
+  el.style.margin = '0';
+}
+
 function applyMinimalHudLayout(): void {
-  // Jangan ubah tata letak saat Menu Utama masih aktif
   const mainMenuVisible = Array.from(document.querySelectorAll('button')).some(
     (b) => (b.textContent || '').includes('Mulai Game') && b.offsetParent !== null
   );
   if (mainMenuVisible) return;
 
-  // Sembunyikan pop-up "memunculkan kursor" / instruksi awal
+  // Sembunyikan pop-up kursor / instruksi awal
   document.querySelectorAll('div').forEach((node) => {
     const el = node as HTMLElement;
     if (isInsideFullScreenMenu(el)) return;
@@ -1058,30 +1155,95 @@ function applyMinimalHudLayout(): void {
     }
   });
 
+  // 1. Kontainer Kiri Atas (Jam/Zona + Kartu Atraksi di bawahnya)
+  let leftStack = document.getElementById('minimal-left-stack');
+  if (!leftStack) {
+    leftStack = document.createElement('div');
+    leftStack.id = 'minimal-left-stack';
+    document.body.appendChild(leftStack);
+  }
+
   let topLeftRow = document.getElementById('minimal-top-left-row');
   if (!topLeftRow) {
     topLeftRow = document.createElement('div');
     topLeftRow.id = 'minimal-top-left-row';
-    document.body.appendChild(topLeftRow);
+    leftStack.prepend(topLeftRow);
   }
 
-  const cards = Array.from(document.querySelectorAll('div')) as HTMLElement[];
+  // 2. Kontainer Tengah Atas khusus Uang (Rp) & Cuaca
+  let topCenterRow = document.getElementById('minimal-top-center-row');
+  if (!topCenterRow) {
+    topCenterRow = document.createElement('div');
+    topCenterRow.id = 'minimal-top-center-row';
+    document.body.appendChild(topCenterRow);
+  }
 
-  for (const el of cards) {
-    if (el.id === 'minimal-top-left-row' || isInsideFullScreenMenu(el)) continue;
-    const rect = el.getBoundingClientRect();
-    if (rect.width < 30 || rect.width > 420 || rect.height < 16 || rect.height > 260) continue;
+  const allNodes = Array.from(document.querySelectorAll('div, span')) as HTMLElement[];
 
-    const text = el.textContent || '';
-    const hasButton = el.querySelector('button') !== null;
-
-    // A. Kartu Info Jam & Zona (kiri atas) - pastikan bukan tombol menu
+  for (const el of allNodes) {
     if (
-      !hasButton &&
-      (text.includes('Hari ') || text.includes('Hari ke-')) &&
-      (text.includes('FPS:') || text.includes('Posisi:') || text.includes('Perumahan') || text.includes('Kota') || text.includes('Skate'))
+      el.id === 'minimal-left-stack' ||
+      el.id === 'minimal-top-left-row' ||
+      el.id === 'minimal-top-center-row' ||
+      isInsideFullScreenMenu(el)
+    ) {
+      continue;
+    }
+
+    if (el.querySelector('button') !== null) continue;
+    const rawText = (el.textContent || '').trim();
+
+    // A. Pindahkan Saldo (Rp ...) ke Tengah Atas
+    if (el.children.length === 0 && /^Rps*[d.,]+$/i.test(rawText)) {
+      const card = findOuterHudCard(el);
+      card.classList.add('hud-compact-top-pill', 'hud-money-pill');
+      resetInlinePositioning(card);
+      card.querySelectorAll('div, span').forEach((child) => {
+        const c = child as HTMLElement;
+        if (c.children.length === 0 && (c.textContent || '').trim().toUpperCase() === 'SALDO') {
+          c.style.display = 'none';
+        }
+      });
+      if (card.parentElement !== topCenterRow) {
+        topCenterRow.prepend(card);
+      }
+      continue;
+    }
+
+    // B. Pindahkan Cuaca (Cerah / Hujan) ke Tengah Atas di sebelah Saldo
+    if (el.children.length === 0 && /^(Cerah|Hujan)(s*(Licin))?$/i.test(rawText)) {
+      const card = findOuterHudCard(el);
+      card.classList.add('hud-compact-top-pill', 'hud-weather-pill');
+      resetInlinePositioning(card);
+      card.querySelectorAll('div, span').forEach((child) => {
+        const c = child as HTMLElement;
+        const lbl = (c.textContent || '').trim().toUpperCase();
+        if (c.children.length === 0 && (lbl === 'CUACA' || lbl === 'CUACA [U]')) {
+          c.style.display = 'none';
+        }
+      });
+      if (card.parentElement !== topCenterRow) {
+        topCenterRow.appendChild(card);
+      }
+      continue;
+    }
+
+    if (el.tagName !== 'DIV') continue;
+
+    // C. Kartu Info Waktu & Zona -> Kiri Atas
+    if (
+      (rawText.includes('Hari ') || rawText.includes('Hari ke-')) &&
+      (rawText.includes('FPS:') ||
+        rawText.includes('Posisi:') ||
+        rawText.includes('Perumahan') ||
+        rawText.includes('Kota') ||
+        rawText.includes('Skate') ||
+        rawText.includes('Kecepatan:')) &&
+      el.children.length >= 2 &&
+      el.children.length <= 8
     ) {
       el.classList.add('hud-compact-info-card');
+      resetInlinePositioning(el);
       el.querySelectorAll('div, span').forEach((child) => {
         const c = child as HTMLElement;
         if (c.children.length > 0) return;
@@ -1094,36 +1256,44 @@ function applyMinimalHudLayout(): void {
         ) {
           c.style.display = 'none';
         } else {
+          if (t.includes('(Rumah Pemain)')) {
+            c.textContent = t.replace(/s*(Rumah Pemain)/g, '');
+          }
           c.classList.add('hud-inline-meta');
         }
       });
       if (el.parentElement !== topLeftRow) {
         topLeftRow.prepend(el);
       }
+      continue;
     }
 
-    // B. Pill Saldo (Rp) & Cuaca (Cerah/Hujan)
+    // D. Kartu Atraksi (Skor & Best) -> Kunci di Sisi Kiri di bawah bar waktu/zona
     if (
-      !hasButton &&
-      ((text.includes('Rp ') && !text.includes('Energi') && text.length < 32) ||
-        ((text.includes('Cerah') || text.includes('Hujan')) && !text.includes('Hari') && text.length < 32))
+      rawText.includes('Skor') &&
+      rawText.includes('Best') &&
+      !rawText.includes('Energi') &&
+      el.children.length >= 2 &&
+      el.children.length <= 5
     ) {
-      el.classList.add('hud-compact-top-pill');
+      el.classList.add('hud-left-trick-pill');
+      resetInlinePositioning(el);
       el.querySelectorAll('div, span').forEach((child) => {
         const c = child as HTMLElement;
         if (c.children.length > 0) return;
         const t = (c.textContent || '').trim();
-        if (t === 'SALDO' || t === 'CUACA' || t === 'CUACA [U]') {
+        if (t.includes('ATRAKSI') || t.includes('Skate Park') || t === '—' || t === '-') {
           c.style.display = 'none';
         }
       });
-      if (el.parentElement !== topLeftRow) {
-        topLeftRow.appendChild(el);
+      if (el.parentElement !== leftStack) {
+        leftStack.appendChild(el);
       }
+      continue;
     }
 
-    // C. Kartu Kebutuhan (kanan atas)
-    if (!hasButton && text.includes('Energi') && text.includes('Kenyang') && text.includes('Hidrasi')) {
+    // E. Kartu Kebutuhan (Kanan Atas)
+    if (rawText.includes('Energi') && rawText.includes('Kenyang') && rawText.includes('Hidrasi') && el.children.length >= 3) {
       el.classList.add('hud-compact-needs-card');
       el.querySelectorAll('div, span').forEach((child) => {
         const c = child as HTMLElement;
@@ -1138,10 +1308,11 @@ function applyMinimalHudLayout(): void {
           c.style.display = 'none';
         }
       });
+      continue;
     }
 
-    // D. Kartu HP Pertarungan -> gabung ke kartu Kebutuhan
-    if (text.includes('HP') && text.includes('/') && !text.includes('Energi')) {
+    // F. Kartu HP -> gabung ke kartu Kebutuhan
+    if (rawText.includes('HP') && rawText.includes('/') && !rawText.includes('Energi') && el.children.length <= 5) {
       el.classList.add('hud-compact-combat-card');
       el.querySelectorAll('div, span, button').forEach((child) => {
         const c = child as HTMLElement;
@@ -1160,90 +1331,79 @@ function applyMinimalHudLayout(): void {
       if (needsCard && el.parentElement !== needsCard) {
         needsCard.insertBefore(el, needsCard.firstChild);
       }
+      continue;
     }
 
-    // E. Pill Skor Trik (sisi kiri)
-    if (!hasButton && text.includes('Skor') && text.includes('Best') && !text.includes('Energi')) {
-      el.classList.add('hud-left-trick-pill');
-      el.querySelectorAll('div, span').forEach((child) => {
-        const c = child as HTMLElement;
-        if (c.children.length > 0) return;
-        const t = c.textContent || '';
-        if (t.includes('ATRAKSI') || t.includes('Skate Park')) {
-          c.style.display = 'none';
-        }
-      });
-    }
-
-    // F. Pill NPC di pojok kanan bawah samping minimap
-    if (!hasButton && text.trim().startsWith('NPC:') && text.trim().length <= 14) {
+    // G. Pill NPC di pojok kanan bawah samping minimap
+    if (rawText.startsWith('NPC:') && rawText.length <= 14) {
       el.classList.add('hud-corner-npc-pill');
     }
   }
 }
 
+let hudSyncQueued = false;
+const hudObserver = new MutationObserver(() => {
+  if (hudSyncQueued) return;
+  hudSyncQueued = true;
+  requestAnimationFrame(() => {
+    hudSyncQueued = false;
+    applyMinimalHudLayout();
+  });
+});
+hudObserver.observe(document.body, { childList: true, subtree: true });
 
-
-
-
-window.addEventListener('load', () => setTimeout(applyMinimalHudLayout, 150));
-
-
-
-
-// direct-pause-menu-handler
-type PauseMenuRef = {
+// === PAUSE MENU LANGSUNG SAAT ESC ===
+type PauseMenuController = {
+  openFromEsc?: () => void;
+  isMenuShown?: () => boolean;
   show?: () => void;
-  isVisible?: () => boolean;
+  open?: () => void;
+  toggle?: () => void;
 };
 
-function openPauseMenuDirectly(): void {
-  document.querySelectorAll('div').forEach((node) => {
-    const el = node as HTMLElement;
-    const rect = el.getBoundingClientRect();
-    if (rect.width > 650 || rect.height > 450) return;
-    const txt = el.textContent || '';
-    if (
-      txt.includes('memunculkan kursor') ||
-      txt.includes('Sepeda sudah terparkir di depan rumahmu')
-    ) {
-      el.style.display = 'none';
-    }
-  });
+let lastPauseTriggerAt = 0;
 
-  // Jangan buka Menu Jeda jika Menu Utama masih tampil
-  const hasStartBtn = Array.from(document.querySelectorAll('button')).some(
+function triggerPauseMenu(): void {
+  const now = performance.now();
+  if (now - lastPauseTriggerAt < 180) return;
+
+  const mainMenuVisible = Array.from(document.querySelectorAll('button')).some(
     (b) => (b.textContent || '').includes('Mulai Game') && b.offsetParent !== null
   );
-  if (hasStartBtn) return;
+  if (mainMenuVisible) return;
 
-  const pm = (window as unknown as { __bikeLifePauseMenu?: PauseMenuRef }).__bikeLifePauseMenu;
-  if (pm && !pm.isVisible?.()) {
-    pm.show?.();
+  const pm = (window as unknown as { __bikeLifePauseMenu?: PauseMenuController }).__bikeLifePauseMenu;
+  if (!pm) return;
+  if (pm.isMenuShown && pm.isMenuShown()) return;
+
+  lastPauseTriggerAt = now;
+  if (document.pointerLockElement) {
+    document.exitPointerLock();
   }
+
+  if (pm.openFromEsc) pm.openFromEsc();
+  else if (pm.show) pm.show();
+  else if (pm.open) pm.open();
+  else if (pm.toggle) pm.toggle();
 }
 
 document.addEventListener('pointerlockchange', () => {
   if (document.pointerLockElement === null) {
-    openPauseMenuDirectly();
+    triggerPauseMenu();
   }
 });
 
-window.addEventListener('keydown', (ev: KeyboardEvent) => {
-  if (ev.key === 'Escape' && document.pointerLockElement === null) {
-    const pm = (window as unknown as { __bikeLifePauseMenu?: PauseMenuRef }).__bikeLifePauseMenu;
-    if (pm && !pm.isVisible?.()) {
-      openPauseMenuDirectly();
+window.addEventListener(
+  'keydown',
+  (ev: KeyboardEvent) => {
+    if (ev.key === 'Escape') {
+      const pm = (window as unknown as { __bikeLifePauseMenu?: PauseMenuController }).__bikeLifePauseMenu;
+      if (pm && (!pm.isMenuShown || !pm.isMenuShown())) {
+        ev.preventDefault();
+        triggerPauseMenu();
+      }
     }
-  }
-});
+  },
+  true
+);
 
-
-window.addEventListener('click', (e: MouseEvent) => {
-  const target = e.target as HTMLElement | null;
-  const btn = target?.closest('button');
-  if (btn && ((btn.textContent || '').includes('Mulai Game') || (btn.textContent || '').includes('Lanjutkan Game'))) {
-    setTimeout(applyMinimalHudLayout, 80);
-    setTimeout(applyMinimalHudLayout, 350);
-  }
-});
