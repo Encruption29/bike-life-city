@@ -20,7 +20,7 @@ export class M9Hud {
           <span id="m9-money-val">Rp 50.000</span>
         </div>
         <div class="m9-pill weather">
-          <span class="m9-lbl">CUACA [U]</span>
+          <span class="m9-lbl">CUACA</span>
           <span id="m9-weather-val">Cerah</span>
         </div>
         <div class="m9-pill wanted" id="m9-wanted-pill" style="display:none;">

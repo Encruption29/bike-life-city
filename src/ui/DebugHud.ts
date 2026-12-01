@@ -45,7 +45,7 @@ export class DebugHud {
     }
 
     if (this.zoneEl) {
-      this.zoneEl.textContent = `Zona: ${zoneName}`;
+      this.zoneEl.textContent = `${zoneName}`;
     }
 
     if (this.fpsEl) {

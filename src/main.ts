@@ -1013,3 +1013,237 @@ async function bootstrap(): Promise<void> {
 bootstrap().catch((err) => {
   console.error('Gagal menjalankan Bike Life City:', err);
 });
+
+
+
+
+
+function isInsideFullScreenMenu(el: HTMLElement): boolean {
+  let curr: HTMLElement | null = el;
+  while (curr && curr !== document.body) {
+    const style = window.getComputedStyle(curr);
+    const rect = curr.getBoundingClientRect();
+    if (
+      (style.position === 'fixed' || style.position === 'absolute') &&
+      rect.width >= window.innerWidth * 0.85 &&
+      rect.height >= window.innerHeight * 0.85 &&
+      style.pointerEvents !== 'none'
+    ) {
+      return true;
+    }
+    curr = curr.parentElement;
+  }
+  return false;
+}
+
+function applyMinimalHudLayout(): void {
+  // Jangan ubah tata letak saat Menu Utama masih aktif
+  const mainMenuVisible = Array.from(document.querySelectorAll('button')).some(
+    (b) => (b.textContent || '').includes('Mulai Game') && b.offsetParent !== null
+  );
+  if (mainMenuVisible) return;
+
+  // Sembunyikan pop-up "memunculkan kursor" / instruksi awal
+  document.querySelectorAll('div').forEach((node) => {
+    const el = node as HTMLElement;
+    if (isInsideFullScreenMenu(el)) return;
+    const rect = el.getBoundingClientRect();
+    if (rect.width > 650 || rect.height > 450) return;
+    const txt = el.textContent || '';
+    if (
+      txt.includes('memunculkan kursor') ||
+      txt.includes('Sepeda sudah terparkir di depan rumahmu')
+    ) {
+      el.style.display = 'none';
+    }
+  });
+
+  let topLeftRow = document.getElementById('minimal-top-left-row');
+  if (!topLeftRow) {
+    topLeftRow = document.createElement('div');
+    topLeftRow.id = 'minimal-top-left-row';
+    document.body.appendChild(topLeftRow);
+  }
+
+  const cards = Array.from(document.querySelectorAll('div')) as HTMLElement[];
+
+  for (const el of cards) {
+    if (el.id === 'minimal-top-left-row' || isInsideFullScreenMenu(el)) continue;
+    const rect = el.getBoundingClientRect();
+    if (rect.width < 30 || rect.width > 420 || rect.height < 16 || rect.height > 260) continue;
+
+    const text = el.textContent || '';
+    const hasButton = el.querySelector('button') !== null;
+
+    // A. Kartu Info Jam & Zona (kiri atas) - pastikan bukan tombol menu
+    if (
+      !hasButton &&
+      (text.includes('Hari ') || text.includes('Hari ke-')) &&
+      (text.includes('FPS:') || text.includes('Posisi:') || text.includes('Perumahan') || text.includes('Kota') || text.includes('Skate'))
+    ) {
+      el.classList.add('hud-compact-info-card');
+      el.querySelectorAll('div, span').forEach((child) => {
+        const c = child as HTMLElement;
+        if (c.children.length > 0) return;
+        const t = c.textContent || '';
+        if (
+          t.includes('BIKE LIFE CITY') ||
+          t.includes('FPS:') ||
+          t.includes('Status:') ||
+          t.includes('Posisi:')
+        ) {
+          c.style.display = 'none';
+        } else {
+          c.classList.add('hud-inline-meta');
+        }
+      });
+      if (el.parentElement !== topLeftRow) {
+        topLeftRow.prepend(el);
+      }
+    }
+
+    // B. Pill Saldo (Rp) & Cuaca (Cerah/Hujan)
+    if (
+      !hasButton &&
+      ((text.includes('Rp ') && !text.includes('Energi') && text.length < 32) ||
+        ((text.includes('Cerah') || text.includes('Hujan')) && !text.includes('Hari') && text.length < 32))
+    ) {
+      el.classList.add('hud-compact-top-pill');
+      el.querySelectorAll('div, span').forEach((child) => {
+        const c = child as HTMLElement;
+        if (c.children.length > 0) return;
+        const t = (c.textContent || '').trim();
+        if (t === 'SALDO' || t === 'CUACA' || t === 'CUACA [U]') {
+          c.style.display = 'none';
+        }
+      });
+      if (el.parentElement !== topLeftRow) {
+        topLeftRow.appendChild(el);
+      }
+    }
+
+    // C. Kartu Kebutuhan (kanan atas)
+    if (!hasButton && text.includes('Energi') && text.includes('Kenyang') && text.includes('Hidrasi')) {
+      el.classList.add('hud-compact-needs-card');
+      el.querySelectorAll('div, span').forEach((child) => {
+        const c = child as HTMLElement;
+        if (c.children.length > 0) return;
+        const t = c.textContent || '';
+        if (
+          t.includes('KEBUTUHAN') ||
+          t.includes('Luar Ruangan') ||
+          t.includes('Dalam Ruangan') ||
+          t.includes('Kamera:')
+        ) {
+          c.style.display = 'none';
+        }
+      });
+    }
+
+    // D. Kartu HP Pertarungan -> gabung ke kartu Kebutuhan
+    if (text.includes('HP') && text.includes('/') && !text.includes('Energi')) {
+      el.classList.add('hud-compact-combat-card');
+      el.querySelectorAll('div, span, button').forEach((child) => {
+        const c = child as HTMLElement;
+        if (c.children.length > 0) return;
+        const t = c.textContent || '';
+        if (
+          t.includes('PERTARUNGAN') ||
+          t.includes('Siap Bertarung') ||
+          t.includes('Combo') ||
+          t.includes('Pukul')
+        ) {
+          c.style.display = 'none';
+        }
+      });
+      const needsCard = document.querySelector('.hud-compact-needs-card');
+      if (needsCard && el.parentElement !== needsCard) {
+        needsCard.insertBefore(el, needsCard.firstChild);
+      }
+    }
+
+    // E. Pill Skor Trik (sisi kiri)
+    if (!hasButton && text.includes('Skor') && text.includes('Best') && !text.includes('Energi')) {
+      el.classList.add('hud-left-trick-pill');
+      el.querySelectorAll('div, span').forEach((child) => {
+        const c = child as HTMLElement;
+        if (c.children.length > 0) return;
+        const t = c.textContent || '';
+        if (t.includes('ATRAKSI') || t.includes('Skate Park')) {
+          c.style.display = 'none';
+        }
+      });
+    }
+
+    // F. Pill NPC di pojok kanan bawah samping minimap
+    if (!hasButton && text.trim().startsWith('NPC:') && text.trim().length <= 14) {
+      el.classList.add('hud-corner-npc-pill');
+    }
+  }
+}
+
+
+
+
+
+window.addEventListener('load', () => setTimeout(applyMinimalHudLayout, 150));
+
+
+
+
+// direct-pause-menu-handler
+type PauseMenuRef = {
+  show?: () => void;
+  isVisible?: () => boolean;
+};
+
+function openPauseMenuDirectly(): void {
+  document.querySelectorAll('div').forEach((node) => {
+    const el = node as HTMLElement;
+    const rect = el.getBoundingClientRect();
+    if (rect.width > 650 || rect.height > 450) return;
+    const txt = el.textContent || '';
+    if (
+      txt.includes('memunculkan kursor') ||
+      txt.includes('Sepeda sudah terparkir di depan rumahmu')
+    ) {
+      el.style.display = 'none';
+    }
+  });
+
+  // Jangan buka Menu Jeda jika Menu Utama masih tampil
+  const hasStartBtn = Array.from(document.querySelectorAll('button')).some(
+    (b) => (b.textContent || '').includes('Mulai Game') && b.offsetParent !== null
+  );
+  if (hasStartBtn) return;
+
+  const pm = (window as unknown as { __bikeLifePauseMenu?: PauseMenuRef }).__bikeLifePauseMenu;
+  if (pm && !pm.isVisible?.()) {
+    pm.show?.();
+  }
+}
+
+document.addEventListener('pointerlockchange', () => {
+  if (document.pointerLockElement === null) {
+    openPauseMenuDirectly();
+  }
+});
+
+window.addEventListener('keydown', (ev: KeyboardEvent) => {
+  if (ev.key === 'Escape' && document.pointerLockElement === null) {
+    const pm = (window as unknown as { __bikeLifePauseMenu?: PauseMenuRef }).__bikeLifePauseMenu;
+    if (pm && !pm.isVisible?.()) {
+      openPauseMenuDirectly();
+    }
+  }
+});
+
+
+window.addEventListener('click', (e: MouseEvent) => {
+  const target = e.target as HTMLElement | null;
+  const btn = target?.closest('button');
+  if (btn && ((btn.textContent || '').includes('Mulai Game') || (btn.textContent || '').includes('Lanjutkan Game'))) {
+    setTimeout(applyMinimalHudLayout, 80);
+    setTimeout(applyMinimalHudLayout, 350);
+  }
+});

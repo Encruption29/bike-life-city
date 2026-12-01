@@ -12,20 +12,20 @@ export class TrickHud {
   private controlsGuideEl: HTMLDivElement;
 
   constructor() {
-    // 1. Kartu Total Skor & High Score (di bawah HUD Kebutuhan kanan atas)
+    // 1. Kartu Total Skor & Best (di bawah HUD Kebutuhan kanan atas)
     this.scoreCard = document.createElement('div');
     this.scoreCard.id = 'trick-score-card';
     this.scoreCard.innerHTML = `
       <div class="trick-score-header">
         <span>ATRAKSI</span>
-        <span class="trick-key-badge">[K] Ke Skate Park</span>
+        <span class="trick-key-badge"></span>
       </div>
       <div class="trick-score-row">
-        <span>Skor Total</span>
+        <span>Skor</span>
         <span id="trick-total-score" class="trick-score-val">0</span>
       </div>
       <div class="trick-score-row">
-        <span>High Score</span>
+        <span>Best</span>
         <span id="trick-high-score" class="trick-high-val">0</span>
       </div>
     `;

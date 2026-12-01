@@ -20,10 +20,10 @@ export class CombatHud {
     this.panel.innerHTML = `
       <div class="combat-hud-header">
         <span class="combat-hud-title">PERTARUNGAN</span>
-        <span class="combat-hud-key">[F / Klik Kiri] Pukul</span>
+        <span class="combat-hud-key"></span>
       </div>
       <div class="combat-bar-label">
-        <span>HP Pemain</span>
+        <span>HP</span>
         <span id="combat-player-hp-text">100 / 100</span>
       </div>
       <div class="combat-bar-track">

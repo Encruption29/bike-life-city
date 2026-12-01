@@ -27,7 +27,7 @@ export class MinimapHud {
     this.miniWrap.id = 'minimap-hud-wrap';
     this.miniWrap.innerHTML = `
       <canvas id="minimap-canvas" width="152" height="152"></canvas>
-      <div class="minimap-badge">[M] Peta Kota</div>
+      <div class="minimap-badge"></div>
     `;
     document.body.appendChild(this.miniWrap);
 
