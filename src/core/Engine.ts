@@ -131,8 +131,7 @@ export class Engine {
       }
 
       onUpdate(dt);
-      ((window as unknown as { __applyCamZoom?: (c: THREE.Camera) => void }).__applyCamZoom?.(this.camera));
-    this.renderer.render(this.scene, this.camera);
+      this.renderer.render(this.scene, this.camera);
     };
 
     requestAnimationFrame(tick);

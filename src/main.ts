@@ -1034,59 +1034,108 @@ bootstrap().catch((err) => {
 // === THIRD-PERSON CAMERA SCROLL ZOOM ===
 let targetThirdPersonZoom = 1.0;
 let currentThirdPersonZoom = 1.0;
+let lastZoomFrameTime = 0;
 const _camDir = new THREE.Vector3();
 const _camFocus = new THREE.Vector3();
+const _savedCamPos = new THREE.Vector3();
+const _offsetVec = new THREE.Vector3();
 
-window.addEventListener(
-  'wheel',
-  (ev: WheelEvent) => {
-    // Jangan zoom jika sedang membuka menu utama, menu jeda, atau dialog toko
-    const menuOpen = Array.from(document.querySelectorAll('button')).some(
-      (b) =>
-        b.offsetParent !== null &&
-        /Mulai Game|Lanjutkan Bermain|Tutup|Beli|Tidur|Kembali ke Menu/i.test(b.textContent || '')
-    );
-    if (menuOpen) return;
+function isWheelBlockedByMenu(): boolean {
+  // Jika pointer lock aktif (sedang menggerakkan kamera), permainan pasti aktif
+  if (document.pointerLockElement !== null) return false;
 
-    // Scroll ke atas (deltaY < 0) = memperbesar (mendekat); scroll ke bawah (deltaY > 0) = memperkecil (menjauh)
-    const step = ev.deltaY > 0 ? 0.14 : -0.14;
-    targetThirdPersonZoom = Math.min(2.5, Math.max(0.45, targetThirdPersonZoom + step));
-  },
-  { capture: true, passive: true }
-);
+  // Cek apakah Menu Utama atau Menu Jeda benar-benar terbuka
+  const pm = (window as unknown as { __bikeLifePauseMenu?: { isMenuShown?: () => boolean } })
+    .__bikeLifePauseMenu;
+  if (pm && pm.isMenuShown && pm.isMenuShown()) return true;
 
-function applyThirdPersonScrollZoom(cam: THREE.Camera): void {
-  currentThirdPersonZoom += (targetThirdPersonZoom - currentThirdPersonZoom) * 0.2;
-  if (Math.abs(currentThirdPersonZoom - 1.0) < 0.004) return;
-
-  // Abaikan jika kamera sedang dalam mode Orang Pertama
-  const isFirstPerson = Array.from(document.querySelectorAll('div, span')).some(
-    (el) => (el.textContent || '').includes('Orang Pertama')
+  const startBtn = Array.from(document.querySelectorAll('button')).find((b) =>
+    (b.textContent || '').includes('Mulai Game')
   );
-  if (isFirstPerson) return;
-
-  const getFocus = (window as unknown as { __getCamFocusPos?: () => THREE.Vector3 | null }).__getCamFocusPos;
-  const focusPos = getFocus ? getFocus() : null;
-
-  if (focusPos) {
-    _camFocus.copy(focusPos);
-    const offset = cam.position.clone().sub(_camFocus);
-    // Hanya skalakan jika kamera berada di luar kepala karakter (mode orang ketiga)
-    if (offset.lengthSq() > 0.6) {
-      cam.position.copy(_camFocus).addScaledVector(offset, currentThirdPersonZoom);
-      return;
+  if (startBtn) {
+    const rect = startBtn.getBoundingClientRect();
+    const st = window.getComputedStyle(startBtn);
+    if (rect.width > 0 && rect.height > 0 && st.visibility !== 'hidden' && st.display !== 'none') {
+      return true;
     }
   }
 
-  // Fallback jika fokus entitas belum terbaca
-  cam.getWorldDirection(_camDir);
-  const baseDist = 4.6;
-  _camFocus.copy(cam.position).addScaledVector(_camDir, baseDist);
-  cam.position.copy(_camFocus).addScaledVector(_camDir, -baseDist * currentThirdPersonZoom);
+  return false;
 }
 
-(window as unknown as { __applyCamZoom?: (c: THREE.Camera) => void }).__applyCamZoom =
-  applyThirdPersonScrollZoom;
+const handleCameraWheel = (ev: WheelEvent): void => {
+  if (isWheelBlockedByMenu()) return;
+  if (ev.deltaY === 0) return;
+
+  // Scroll ke atas (deltaY < 0) = memperbesar (mendekat); scroll ke bawah (deltaY > 0) = memperkecil (menjauh)
+  const step = ev.deltaY > 0 ? 0.16 : -0.16;
+  targetThirdPersonZoom = Math.min(2.6, Math.max(0.4, targetThirdPersonZoom + step));
+};
+
+window.addEventListener('wheel', handleCameraWheel, { capture: true, passive: true });
+document.addEventListener('wheel', handleCameraWheel, { capture: true, passive: true });
+
+const rendererProto = THREE.WebGLRenderer.prototype as unknown as {
+  render: (scene: THREE.Object3D, camera: THREE.Camera) => void;
+  __thirdPersonZoomPatched?: boolean;
+};
+
+if (!rendererProto.__thirdPersonZoomPatched) {
+  rendererProto.__thirdPersonZoomPatched = true;
+  const origWebGLRender = rendererProto.render;
+
+  rendererProto.render = function (scene: THREE.Object3D, camera: THREE.Camera): void {
+    const now = performance.now();
+    if (now - lastZoomFrameTime > 4) {
+      lastZoomFrameTime = now;
+      currentThirdPersonZoom += (targetThirdPersonZoom - currentThirdPersonZoom) * 0.22;
+    }
+
+    const isMainPerspectiveScene =
+      (camera as THREE.PerspectiveCamera).isPerspectiveCamera === true &&
+      scene.children.length > 4 &&
+      Math.abs(currentThirdPersonZoom - 1.0) >= 0.003;
+
+    if (isMainPerspectiveScene) {
+      _savedCamPos.copy(camera.position);
+
+      // Kasus 1: Kamera terpasang pada rig/group karakter (offset lokal langsung dari titik pivot)
+      if (camera.parent && camera.parent !== scene && _savedCamPos.lengthSq() > 0.5) {
+        camera.position.multiplyScalar(currentThirdPersonZoom);
+      } else {
+        // Kasus 2: Kamera berada langsung di scene (koordinat dunia)
+        const getFocus = (window as unknown as { __getCamFocusPos?: () => THREE.Vector3 | null })
+          .__getCamFocusPos;
+        const focusPos = getFocus ? getFocus() : null;
+
+        if (focusPos) {
+          _camFocus.copy(focusPos);
+          _offsetVec.copy(_savedCamPos).sub(_camFocus);
+          // Hanya skalakan jika jarak kamera > 0.7m dari kepala (bukan mode Orang Pertama)
+          if (_offsetVec.lengthSq() > 0.5) {
+            camera.position.copy(_camFocus).addScaledVector(_offsetVec, currentThirdPersonZoom);
+          }
+        } else {
+          camera.getWorldDirection(_camDir);
+          const baseDist = 4.6;
+          _camFocus.copy(_savedCamPos).addScaledVector(_camDir, baseDist);
+          camera.position.copy(_camFocus).addScaledVector(_camDir, -baseDist * currentThirdPersonZoom);
+        }
+      }
+
+      camera.updateMatrixWorld();
+      try {
+        origWebGLRender.call(this, scene, camera);
+      } finally {
+        camera.position.copy(_savedCamPos);
+        camera.updateMatrixWorld();
+      }
+      return;
+    }
+
+    origWebGLRender.call(this, scene, camera);
+  };
+}
 
 // === MINIMALIST HUD LAYOUT CONTROLLER ===
 function isInsideFullScreenMenu(el: HTMLElement): boolean {
